@@ -595,7 +595,8 @@ class lhcHIDataLoader(DataLoader):
             np.put_along_axis(onehot, np.argmax(pid_cols, axis=-1)[..., None], 1.0, axis=-1)
             new_part[:, :, self.pid_idx] = onehot * mask[:, :, None]
         if self.charge_idx is not None and self.charge_idx < num_feat:
-            new_part[:, :, self.charge_idx] = np.round(new_part[:, :, self.charge_idx]) * mask
+            q = new_part[:, :, self.charge_idx]
+            new_part[:, :, self.charge_idx] = np.where(q >= 0, 1.0, -1.0) * mask
         return new_part
 
 ## END ADDED
