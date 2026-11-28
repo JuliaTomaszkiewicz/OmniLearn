@@ -560,6 +560,12 @@ class lhcHIDataLoader(DataLoader):
         self.steps_per_epoch = None  # will pass none, otherwise needs to add repeat to tf data
         self.files = [path]
 
+    # class-level, next to the other name lists
+        INT_JET_NAMES = ("n_coll", "n_part", "n_particles")
+    
+        # in __init__, after self.jet_names / self.part_names are set
+        self.int_jet_idx = [self.jet_names.index(n) for n in INT_JET_NAMES if n in self.jet_names]
+            
         if rank == 0:
             print(f"Loaded {path}: {self.X.shape[0]} events (this rank), "
                   f"padded to {self.num_part} particles, {self.num_feat} particle features, "
@@ -598,6 +604,12 @@ class lhcHIDataLoader(DataLoader):
             q = new_part[:, :, self.charge_idx]
             new_part[:, :, self.charge_idx] = np.where(q >= 0, 1.0, -1.0) * mask
         return new_part
+
+    def revert_preprocess_jet(self, jet):
+        new_jet = jet * self.std_jet + self.mean_jet
+        for i in self.int_jet_idx:
+            new_jet[:, i] = np.maximum(np.rint(new_jet[:, i]), 0.0) 
+        return new_jet
 
 ## END ADDED
 
