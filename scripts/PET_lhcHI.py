@@ -37,6 +37,7 @@ class PET_lhcHI(keras.Model):
         fine_tune=False,
         model_name=None,
         lambda_psi=0,
+        norm=None,
     ):
         super(PET_lhcHI, self).__init__()
 
@@ -166,6 +167,15 @@ class PET_lhcHI(keras.Model):
             ],
             tf.float32,
         )
+        self._pT_idx, self._phi_idx, self._ep_idx = 3, 5, 5
+        if norm is not None:
+            self._pT_idx = norm["part_names"].index("pT")
+            self._phi_idx = norm["part_names"].index("phi")
+            self._ep_idx = norm["jet_names"].index("ep_angle")
+            self._part_mean = tf.constant(norm["mean_part"], tf.float32)
+            self._part_std = tf.constant(norm["std_part"], tf.float32)
+            self._jet_mean = tf.constant(norm["mean_jet"], tf.float32)
+            self._jet_std = tf.constant(norm["std_jet"], tf.float32)
 
     @property
     def metrics(self):
@@ -174,7 +184,10 @@ class PET_lhcHI(keras.Model):
         so that `fit()` and `evaluate()` are able to `reset()` the loss tracker
         at the start of each epoch and at the start of an `evaluate()` call.
         """
-        return [self.loss_tracker, self.loss_part_tracker, self.loss_jet_tracker]
+        trackers = [self.loss_tracker, self.loss_part_tracker, self.loss_jet_tracker]
+        if self.lambda_psi > 0:
+            trackers.append(self.loss_psi_tracker)
+        return trackers
 
     def compile(self, body_optimizer, head_optimizer):
         super(PET_lhcHI, self).compile(
@@ -349,9 +362,9 @@ class PET_lhcHI(keras.Model):
                     x0_pred=x0_pred,
                     jet=jet,
                     mask_b=mask_b,
-                    pT_idx=3,
-                    phi_idx=5,
-                    ep_idx=5,
+                    pT_idx=self._pT_idx,
+                    phi_idx=self._phi_idx,
+                    ep_idx=self._ep_idx,
                     min_sumpt=10,
                     min_n=50,
                     reduce=False,

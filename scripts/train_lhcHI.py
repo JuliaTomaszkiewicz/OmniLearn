@@ -2,10 +2,12 @@ from mpi4py import MPI
 
 import os
 import numpy as np
+import tensorflow as tf
 import horovod.tensorflow.keras as hvd
 import argparse
 import logging
 import pickle
+import csv
 
 
 # Custom local imports
@@ -15,7 +17,7 @@ from PET_lhcHI import PET_lhcHI
 
 # Keras imports
 from tensorflow.keras.optimizers import schedules, Lion
-from tensorflow.keras.callbacks import ModelCheckpoint, ReduceLROnPlateau, EarlyStopping
+from tensorflow.keras.callbacks import ModelCheckpoint, ReduceLROnPlateau, EarlyStopping, Callback, CSVLogger
 
 # Initialize Horovod
 hvd.init()
@@ -73,10 +75,11 @@ def parse_arguments():
         help="Use layer scale in the residual connections",
     )
     parser.add_argument(
-        "--resume_from",
-        type=str,
-        default="",
-        help="Path to .weights.h5 to fine-tune from",
+        "--resume",
+        action="store_true",
+        help="Continue from the last saved training state (weights, optimizers, epoch); "
+        "if there is none yet, start normally (from --resume_from if given). "
+        "Keep --epoch and the architecture flags fixed between resumed jobs.",
     )
     parser.add_argument(
         "--resume_check",
@@ -119,6 +122,22 @@ def configure_optimizers(flags, train_loader, lr_factor=1.0):
     optimizer = Lion(learning_rate=lr_schedule, clipnorm=1.0, beta_1=0.95, beta_2=0.99)
     return hvd.DistributedOptimizer(optimizer)
 
+class SaveState(Callback):
+    """After every epoch: store the number of finished epochs, the best val_loss and the
+    full training state (weights incl. EMA copies, both optimizers with their step counters,
+    so the LR schedule continues where it stopped)."""
+
+    def __init__(self, manager, epoch, best, is_writer):
+        super().__init__()
+        self.manager, self.epoch, self.best, self.is_writer = manager, epoch, best, is_writer
+
+    def on_epoch_end(self, epoch, logs=None):
+        self.epoch.assign(epoch + 1)
+        val = (logs or {}).get("val_loss")
+        if val is not None and val < self.best:
+            self.best.assign(val)
+        if self.is_writer:
+            self.manager.save()
 
 def main():
     utils.setup_gpus()
@@ -151,6 +170,7 @@ def main():
         model_name=model_name,
         fine_tune=flags.fine_tune,
         lambda_psi=flags.lambda_psi,
+        norm=train_loader.norm,
     )
 
     optimizer_body = configure_optimizers(
@@ -158,6 +178,42 @@ def main():
     )
     optimizer_head = configure_optimizers(flags, train_loader)
     model.compile(optimizer_body, optimizer_head)
+
+    checkpoint_name = utils.get_model_name(flags, flags.fine_tune)
+    history_csv = os.path.join(
+        flags.folder, "histories", checkpoint_name.replace(".weights.h5", ".csv")
+    )
+    epoch_var = tf.Variable(0, dtype=tf.int64, trainable=False)
+    best_var = tf.Variable(np.inf, dtype=tf.float64, trainable=False)
+    state = tf.train.Checkpoint(
+        model=model,
+        optimizer_body=optimizer_body,
+        optimizer_head=optimizer_head,
+        epoch=epoch_var,
+        best=best_var,
+    )
+    manager = tf.train.CheckpointManager(
+        state,
+        os.path.join(flags.folder, "checkpoints", checkpoint_name.replace(".weights.h5", "_state")),
+        max_to_keep=1,
+    )
+
+    initial_epoch, best = 0, None
+    if flags.resume and manager.latest_checkpoint:
+        # create the optimizer slots first, so that their saved values are restored right away
+        optimizer_body.build(model.body.trainable_variables)
+        optimizer_head.build(model.model_jet.trainable_variables + model.head.trainable_variables)
+        state.restore(manager.latest_checkpoint)
+        initial_epoch, best = int(epoch_var.numpy()), float(best_var.numpy())
+        if hvd.rank() == 0:
+            logger.info(
+                "Resuming after epoch %d (best val_loss %.5f, optimizer step %d)",
+                initial_epoch, best, int(optimizer_head.iterations.numpy()),
+            )
+    elif flags.resume_from:
+        model.load_weights(flags.resume_from)
+        if hvd.rank() == 0:
+            logger.info("Initialised weights from %s", flags.resume_from)
 
     callbacks = [
         hvd.callbacks.BroadcastGlobalVariablesCallback(0),
@@ -175,12 +231,17 @@ def main():
             mode="auto",
             save_weights_only=True,
             period=1,
+            initial_value_threshold=best,
         )
         callbacks.append(checkpoint_callback)
+        callbacks.append(CSVLogger(history_csv, append=initial_epoch > 0))
+
+    callbacks.append(SaveState(manager, epoch_var, best_var, is_writer=hvd.rank() == 0))
 
     hist = model.fit(
         train_loader.make_tfdata(),
         epochs=flags.epoch,
+        initial_epoch=initial_epoch,
         validation_data=val_loader.make_tfdata(),
         batch_size=flags.batch,
         callbacks=callbacks,
@@ -190,6 +251,9 @@ def main():
     )
 
     if hvd.rank() == 0:
+        with open(history_csv) as f:
+            rows = list({r["epoch"]: r for r in csv.DictReader(f)}.values())  # an epoch may repeat after a time-out
+        history = {k: [float(r[k]) for r in rows] for k in rows[0] if k != "epoch"}
         with open(
             os.path.join(
                 flags.folder,
@@ -200,7 +264,7 @@ def main():
             ),
             "wb",
         ) as f:
-            pickle.dump(hist.history, f)
+            pickle.dump(history, f)
 
 
 if __name__ == "__main__":
