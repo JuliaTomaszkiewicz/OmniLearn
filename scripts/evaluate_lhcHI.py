@@ -65,14 +65,36 @@ def parse_arguments():
         "--plot", action="store_true", help="Make truth-vs-generated plots (validate_lhcHI.plot_results)"
     )
     parser.add_argument(
-        "--metrics", action="store_true", help="Write summary metrics as JSON (validate_lhcHI.compute_metrics)"
+        "--ext_metrics", action="store_true",
+        help="Extended metrics: W1/KL/chi2 with truth A/B baseline and bootstrap, PID, FPD, KPD",
     )
+    parser.add_argument(
+        "--classifier", action="store_true",
+        help="Classifier test (LLF/HLF, AUC, ROC, weights) incl. truth-vs-truth baseline",
+    )
+    parser.add_argument("--n_boot", type=int, default=20, help="Bootstrap replicas (extended metrics)")
+    parser.add_argument(
+        "--cent_var", default="mult",
+        help="Centrality variable: event feature (e.g. b) or derived observable (mult)",
+    )
+    parser.add_argument(
+        "--cent_low_is_central", action="store_true",
+        help="Small value of --cent_var = central (e.g. impact parameter b)",
+    )
+    parser.add_argument(
+        "--ext_paired", action="store_true",
+        help="Truth A = first N events (generation conditioned per event); default: random A/B split",
+    )
+    parser.add_argument("--fpd_backend", default="jetnet", choices=["jetnet", "local"])
+    parser.add_argument("--clf_seeds", type=int, nargs="+", default=[0])
+    parser.add_argument("--clf_epochs", type=int, default=50)
     parser.add_argument(
         "--plot_folder", default="../plots", help="Folder to save the outputs"
     )
-    if not (flags.sample or flags.plot or flags.metrics):
-        parser.error("nothing to do: give at least one of --sample, --plot, --metrics")
-    return parser.parse_args()
+    flags = parser.parse_args()
+    if not (flags.sample or flags.plot or flags.metrics or flags.ext_metrics or flags.classifier):
+        parser.error("nothing to do: give at least one of --sample, --plot, --ext_metrics, --classifier")
+    return flags
 
 
 def get_data_info(flags):
@@ -186,23 +208,32 @@ def main():
             logging.info("Sampling the data.")
         test, model = load_data_and_model(flags)
         sample_data(test, model, flags, sample_name)
-    
-    if (flags.plot or flags.metrics) and hvd.rank() == 0:
+
+    extended = flags.ext_metrics or flags.classifier
+    if extended and hvd.size() > 1:
+        logger.warning("Extended validation with %d ranks: the truth loader holds only this "
+                       "rank's shard. Run validation with a single rank.", hvd.size())
+
+    if (flags.plot or extended) and hvd.rank() == 0:
         logging.info("Loading saved samples.")
         test = get_data_info(flags)
-        jets, particles = get_from_dataloader(test, flags.nevts)
+        # extended validation uses the whole val file (split into truth A and B inside),
+        # plots use the first nevts events as before
+        jets_all, particles_all = get_from_dataloader(test, -1 if extended else flags.nevts)
+        n = flags.nevts if flags.nevts > 0 else len(jets_all)
+        jets, particles = jets_all[:n], particles_all[:n]
         jets_gen, particles_gen = get_generated_data(sample_name, flags.nevts)
         print(particles_gen.shape, particles.shape)
         if flags.plot:
             validate.plot_results(
                 jets, jets_gen, particles, particles_gen, flags, test.part_names, test.jet_names
             )
-        if flags.metrics:
-            validate.compute_metrics(
-                jets, jets_gen, particles, particles_gen, test.part_names, test.jet_names,
-                os.path.join(flags.plot_folder, os.path.basename(sample_name).replace(".h5", "_metrics.json")),
+        if extended:
+            validate.run_extended_validation(
+                flags, os.path.basename(sample_name).replace(".h5", ""),
+                jets_all, jets_gen, particles_all, particles_gen,
+                test.part_names, test.jet_names,
             )
-
 
 if __name__ == "__main__":
     main()

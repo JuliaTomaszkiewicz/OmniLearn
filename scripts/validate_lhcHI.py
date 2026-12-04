@@ -2,11 +2,10 @@
 
 Plotting and metric functions used by evaluate_lhcHI.py (--plot, --metrics).
 No TensorFlow/Horovod needed."""
-import json
+import os
 
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy.stats import wasserstein_distance
 
 import plot_utils
 
@@ -148,35 +147,28 @@ def plot_results(jets, jets_gen, particles, particles_gen, flags, part_names, je
              plot_folder=folder, label=SPECIES_LABELS.get(sp, sp))
 
 
-def compute_metrics(jets, jets_gen, particles, particles_gen, part_names, jet_names, path):
-    """Summary numbers written to a JSON file: 1-Wasserstein distance per feature
-    (in units of the truth std, comparable across features), species fractions
-    and mean net charge per event. Columns are looked up by name."""
-    mask, mask_gen = particles[:, :, 2] != 0, particles_gen[:, :, 2] != 0  # column 2 is eta_rel
-
-    def w1(a, b):
-        return float(wasserstein_distance(a, b) / (np.std(a) or 1.0))
-
-    metrics = {
-        "n_events": {"truth": len(jets), "gen": len(jets_gen)},
-        "w1_event": {n: w1(jets[:, i], jets_gen[:, i]) for i, n in enumerate(jet_names)},
-        "w1_particle": {
-            n: w1(particles[:, :, i][mask], particles_gen[:, :, i][mask_gen])
-            for i, n in enumerate(part_names) if not n.startswith("is_")
-        },
-    }
-    pid = [i for i, n in enumerate(part_names) if n.startswith("is_")]
-    if pid:
-        metrics["species_fraction"] = {
-            label: {part_names[i][3:]: float(p[:, :, i][m].mean()) for i in pid}
-            for label, p, m in (("truth", particles, mask), ("gen", particles_gen, mask_gen))
-        }
-    if "charge" in part_names:
-        q = part_names.index("charge")
-        metrics["mean_net_charge"] = {
-            "truth": float(particles[:, :, q].sum(1).mean()),
-            "gen": float(particles_gen[:, :, q].sum(1).mean()),
-        }
-    with open(path, "w") as f:
-        json.dump(metrics, f, indent=2)
-    print(f"Metrics written to {path}")
+def run_extended_validation(flags, name, jets, jets_gen, particles, particles_gen,
+                            part_names, jet_names):
+    """Extended validation (metrics_lhcHI.py, classifier_lhcHI.py).
+    jets/particles: truth, ideally the whole val file (split into A and B inside),
+    jets_gen/particles_gen: generated. Same representation as in plot_results;
+    padding masked by eta_rel != 0 as in compute_metrics."""
+    import metrics_lhcHI as ml
+    i_eta = part_names.index("eta_rel")
+    pid_names = [n for n in part_names if n.startswith("is_")]
+    base = os.path.join(flags.plot_folder, name)
+    ctx = ml.build_context(particles, jets, particles_gen, jets_gen, part_names, jet_names,
+                           truth_mask=particles[:, :, i_eta] != 0,
+                           gen_mask=particles_gen[:, :, i_eta] != 0,
+                           pid_names=pid_names,
+                           cent_var=flags.cent_var,
+                           central_is_high=not flags.cent_low_is_central,
+                           paired=flags.ext_paired)
+    ml.save_context_npz(ctx, base + "_valctx.npz")
+    if flags.ext_metrics:
+        ml.run_metrics(ctx, base + "_ext_metrics.json", flags.plot_folder, name,
+                       n_boot=flags.n_boot, fpd_backend=flags.fpd_backend)
+    if flags.classifier:
+        import classifier_lhcHI as cl
+        cl.run_classifier_test(ctx, flags.plot_folder, name, base + "_classifier.json",
+                               seeds=flags.clf_seeds, epochs=flags.clf_epochs)

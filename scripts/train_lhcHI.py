@@ -82,9 +82,10 @@ def parse_arguments():
         "Keep --epoch and the architecture flags fixed between resumed jobs.",
     )
     parser.add_argument(
-        "--resume_check",
-        action="store_true",
-        help="Only build+load weights, print fingerprints, then exit",
+        "--resume_from",
+        type=str,
+        default="",
+        help="Path to .weights.h5 to fine-tune from",
     )
     parser.add_argument(
         "--lambda_psi", type=float, default=0, help="lambda_psi for PbPb"
