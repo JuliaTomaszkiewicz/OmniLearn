@@ -130,7 +130,7 @@ def load_data_and_model(flags):
     model_name = os.path.join(
         flags.folder, "checkpoints", utils.get_model_name(flags, flags.fine_tune)
     )
-    model.load_weights(model_name)
+    model.load_weights(model_name, skip_mismatch=True)
     return test, model
 
 

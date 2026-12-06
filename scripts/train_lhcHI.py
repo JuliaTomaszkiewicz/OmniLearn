@@ -170,7 +170,7 @@ def main():
         mode=flags.mode,
         model_name=model_name,
         fine_tune=flags.fine_tune,
-        lambda_psi=flags.lambda_psi,
+        lambda_psi=0.0,  # always start with this. When finetuning on PbPb, the lambda_psi will be set to the value in flags later to avoid errors
         norm=train_loader.norm,
     )
 
@@ -215,6 +215,8 @@ def main():
         model.load_weights(flags.resume_from)
         if hvd.rank() == 0:
             logger.info("Initialised weights from %s", flags.resume_from)
+
+    model.lambda_psi = float(flags.lambda_psi)   # set lambda_psi to the value in flags after loading weights, to avoid errors when finetuning on PbPb
 
     callbacks = [
         hvd.callbacks.BroadcastGlobalVariablesCallback(0),
