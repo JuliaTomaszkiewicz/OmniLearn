@@ -126,7 +126,7 @@ def read_trees(filepaths, apply_cuts, pt_min, eta_max, charged_only):
 # ----------------------------------------------------------------------------
 # Feature computation
 # ----------------------------------------------------------------------------
-def compute_features(ev_df, pt_df, max_part=None, min_particles=1, use_pid=False):
+def compute_features(ev_df, pt_df, max_part=None, min_particles=2, use_pid=False):
     """Return (ev_out, pt_out, feat_cols):
        ev_out : DataFrame, one row per kept event, columns JET_NAMES (+ 'evt')
        pt_out : DataFrame, one row per stored particle, with 'row' (event row in ev_out),
@@ -272,7 +272,7 @@ def main():
     p.add_argument("--all_charges", action="store_true", help="keep neutral particles too")
     p.add_argument("--pid", action="store_true", help="append charge + one-hot species columns")
     p.add_argument("--max_part", type=int, default=None, help="cap on particles per event (highest pT kept)")
-    p.add_argument("--min_particles", type=int, default=1)
+    p.add_argument("--min_particles", type=int, default=2)
     p.add_argument("--split", type=float, nargs=3, default=[0.70, 0.15, 0.15], help="train test val fractions")
     p.add_argument("--seed", type=int, default=42)
     args = p.parse_args()
