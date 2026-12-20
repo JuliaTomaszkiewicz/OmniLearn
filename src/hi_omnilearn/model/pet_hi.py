@@ -1,13 +1,21 @@
+"""PET_lhcHI: score-based diffusion model for heavy-ion events.
+
+Provenance: written by R. Sadek (baseline commit ff911ea, scripts/PET_lhcHI.py),
+adapted from upstream OmniLearn's PET_eicpythia.py. Thesis-team changes since
+ff911ea: normalisation constants and feature indices taken from the loader
+(`norm`), so that the psi_2 loss uses the right columns.
+"""
 import numpy as np
 import tensorflow as tf
 from tensorflow import keras
 from tensorflow.keras import layers, Input
-import utils
 from tensorflow.keras.models import Model
-from PET import PET, FourierProjection
+
+from .._upstream.PET import PET, FourierProjection
+from .._upstream.layers import LayerScale
+from ..data.loader import revert_npart
 
 # import horovod.tensorflow as hvd
-from layers import LayerScale
 from tqdm import tqdm
 
 
@@ -527,7 +535,7 @@ class PET_lhcHI(keras.Model):
 
             nparts = np.expand_dims(
                 np.clip(
-                    utils.revert_npart(jet[:, -1], name=str(self.max_part)),
+                    revert_npart(jet[:, -1], name=str(self.max_part)),
                     1,
                     self.max_part,
                 ),

@@ -1,3 +1,12 @@
+"""Train PET_lhcHI (stage 1: O-O; stage 2: Pb-Pb fine-tuning with --resume_from).
+
+Provenance: written by R. Sadek (baseline commit ff911ea, scripts/train_lhcHI.py).
+Thesis-team changes since ff911ea: --resume (full training state via
+tf.train.CheckpointManager), CSV history, normalisation passed to the model,
+lambda_psi set after loading weights.
+
+Run:  python -m hi_omnilearn.train --folder ... [flags]   (or: hi-train ...)
+"""
 from mpi4py import MPI
 
 import os
@@ -11,8 +20,9 @@ import csv
 
 
 # Custom local imports
-import utils
-from PET_lhcHI import PET_lhcHI
+from ._upstream.utils import setup_gpus, get_model_name
+from .data.loader import lhcHIDataLoader
+from .model.pet_hi import PET_lhcHI
 
 
 # Keras imports
@@ -96,13 +106,13 @@ def parse_arguments():
 
 def get_data_loader(flags):
 
-    train = utils.lhcHIDataLoader(
+    train = lhcHIDataLoader(
         os.path.join(flags.folder, "lhcHI", "train_lhcHI.h5"),
         flags.batch,
         hvd.rank(),
         hvd.size(),
     )
-    val = utils.lhcHIDataLoader(
+    val = lhcHIDataLoader(
         os.path.join(flags.folder, "lhcHI", "test_lhcHI.h5"),
         flags.batch,
         hvd.rank(),
@@ -141,14 +151,14 @@ class SaveState(Callback):
             self.manager.save()
 
 def main():
-    utils.setup_gpus()
+    setup_gpus()
     flags = parse_arguments()
 
     train_loader, val_loader = get_data_loader(flags)
 
     if flags.fine_tune:
         model_name = (
-            utils.get_model_name(flags, flags.fine_tune)
+            get_model_name(flags, flags.fine_tune)
             .replace(flags.dataset, "jetclass")
             .replace("fine_tune", "baseline")
             .replace(flags.mode, "all")
@@ -180,7 +190,7 @@ def main():
     optimizer_head = configure_optimizers(flags, train_loader)
     model.compile(optimizer_body, optimizer_head)
 
-    checkpoint_name = utils.get_model_name(flags, flags.fine_tune)
+    checkpoint_name = get_model_name(flags, flags.fine_tune)
     history_csv = os.path.join(
         flags.folder, "histories", checkpoint_name.replace(".weights.h5", ".csv")
     )
@@ -226,7 +236,7 @@ def main():
     ]
 
     if hvd.rank() == 0:
-        checkpoint_name = utils.get_model_name(flags, flags.fine_tune)
+        checkpoint_name = get_model_name(flags, flags.fine_tune)
         checkpoint_path = os.path.join(flags.folder, "checkpoints", checkpoint_name)
         checkpoint_callback = ModelCheckpoint(
             checkpoint_path,
@@ -261,7 +271,7 @@ def main():
             os.path.join(
                 flags.folder,
                 "histories",
-                utils.get_model_name(flags, flags.fine_tune).replace(
+                get_model_name(flags, flags.fine_tune).replace(
                     ".weights.h5", ".pkl"
                 ),
             ),

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hi-omnilearn"
+version = "0.1.0"
+description = "OmniLearn/PET diffusion model for heavy-ion (O-O, Pb-Pb) event generation"
+readme = "README.md"
+requires-python = ">=3.9"
+# TensorFlow, Horovod and mpi4py are not listed: on Perlmutter they come from the
+# loaded tensorflow module and should not be reinstalled by pip.
+dependencies = [
+    "numpy",
+    "scipy",
+    "h5py",
+    "matplotlib",
+    "scikit-learn",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+preprocess = ["uproot", "pandas"]
+metrics = ["jetnet"]
+
+[project.scripts]
+hi-preprocess = "hi_omnilearn.data.preprocess:main"
+hi-train = "hi_omnilearn.train:main"
+hi-evaluate = "hi_omnilearn.evaluate:main"
+hi-classifier = "hi_omnilearn.validation.classifier:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"hi_omnilearn._upstream" = ["UPSTREAM.md"]

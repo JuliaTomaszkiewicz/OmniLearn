@@ -1,13 +1,13 @@
 """Validation of generated heavy-ion events against the truth sample.
 
-Plotting and metric functions used by evaluate_lhcHI.py (--plot, --metrics).
+Plotting and metric functions used by hi_omnilearn.evaluate (--plot, --ext_metrics, --classifier).
 No TensorFlow/Horovod needed."""
 import os
 
 import numpy as np
 import matplotlib.pyplot as plt
 
-import plot_utils
+from ..style import plot_utils
 
 TRUTH, GEN = "lhcHI_truth", "lhcHI_gen"
 
@@ -153,7 +153,7 @@ def run_extended_validation(flags, name, jets, jets_gen, particles, particles_ge
     jets/particles: truth, ideally the whole val file (split into A and B inside),
     jets_gen/particles_gen: generated. Same representation as in plot_results;
     padding masked by eta_rel != 0 as in compute_metrics."""
-    import metrics_lhcHI as ml
+    from . import metrics as ml
     i_eta = part_names.index("eta_rel")
     pid_names = [n for n in part_names if n.startswith("is_")]
     base = os.path.join(flags.plot_folder, name)
@@ -169,6 +169,6 @@ def run_extended_validation(flags, name, jets, jets_gen, particles, particles_ge
         ml.run_metrics(ctx, base + "_ext_metrics.json", flags.plot_folder, name,
                        n_boot=flags.n_boot, fpd_backend=flags.fpd_backend)
     if flags.classifier:
-        import classifier_lhcHI as cl
+        from . import classifier as cl
         cl.run_classifier_test(ctx, flags.plot_folder, name, base + "_classifier.json",
                                seeds=flags.clf_seeds, epochs=flags.clf_epochs)

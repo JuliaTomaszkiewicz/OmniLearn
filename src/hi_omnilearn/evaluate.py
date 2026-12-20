@@ -1,14 +1,25 @@
+"""Generate heavy-ion events with a trained PET_lhcHI (--sample) and validate
+them against the truth sample (--plot, --ext_metrics, --classifier).
+
+Provenance: written by R. Sadek (baseline commit ff911ea, scripts/evaluate_lhcHI.py).
+Thesis-team changes since ff911ea: per-rank sample files merged by rank 0,
+validation moved to hi_omnilearn.validation, extended metrics and classifier test.
+
+Run:  python -m hi_omnilearn.evaluate --folder ... --sample --plot [flags]   (or: hi-evaluate ...)
+"""
 import os
 import h5py as h5
 import numpy as np
 import tensorflow as tf
 import horovod.tensorflow.keras as hvd
 import argparse
-from PET_lhcHI import PET_lhcHI
-import utils
-import plot_utils
-import validate_lhcHI as validate
 import logging
+
+from ._upstream.utils import setup_gpus, get_model_name
+from .data.loader import lhcHIDataLoader
+from .model.pet_hi import PET_lhcHI
+from .style import plot_utils
+from .validation import plots as validate
 
 hvd.init()
 
@@ -92,13 +103,13 @@ def parse_arguments():
         "--plot_folder", default="../plots", help="Folder to save the outputs"
     )
     flags = parser.parse_args()
-    if not (flags.sample or flags.plot or flags.metrics or flags.ext_metrics or flags.classifier):
+    if not (flags.sample or flags.plot or flags.ext_metrics or flags.classifier):
         parser.error("nothing to do: give at least one of --sample, --plot, --ext_metrics, --classifier")
     return flags
 
 
 def get_data_info(flags):
-    test = utils.lhcHIDataLoader(
+    test = lhcHIDataLoader(
         os.path.join(flags.folder, "lhcHI", "val_lhcHI.h5"),
         rank=hvd.rank(),
         size=hvd.size(),
@@ -128,7 +139,7 @@ def load_data_and_model(flags):
     # print(model.summary())
 
     model_name = os.path.join(
-        flags.folder, "checkpoints", utils.get_model_name(flags, flags.fine_tune)
+        flags.folder, "checkpoints", get_model_name(flags, flags.fine_tune)
     )
     model.load_weights(model_name, skip_mismatch=True)
     return test, model
@@ -188,7 +199,7 @@ def get_from_dataloader(test, nevts=-1):
 
 def main():
     plot_utils.SetStyle()
-    utils.setup_gpus()
+    setup_gpus()
     if hvd.rank() == 0:
         logging.info("Horovod and GPUs initialized successfully.")
     flags = parse_arguments()
@@ -198,7 +209,7 @@ def main():
     sample_name = os.path.join(
         flags.folder,
         "lhcHI",
-        utils.get_model_name(flags, flags.fine_tune).replace(".weights.h5", ".h5"),
+        get_model_name(flags, flags.fine_tune).replace(".weights.h5", ".h5"),
     )
 
     print("The sample_name: ", sample_name)

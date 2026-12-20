@@ -9,8 +9,8 @@ Classifier two-sample test for the lhcHI generator:
     w < 0.5 / 0.5-2 / > 2 with observables per region, closure test,
   * truth-vs-truth baseline (B vs A) and several seeds.
 
-Called from validate_lhcHI.py (run_classifier_test) or standalone:
-    python classifier_lhcHI.py --npz <name>_valctx.npz --plot_folder ... --name ...
+Called from hi_omnilearn.validation.plots (run_classifier_test) or standalone:
+    python -m hi_omnilearn.validation.classifier --npz <name>_valctx.npz --plot_folder ... --name ...
 Label convention: truth = 1, other (gen or truth B) = 0.
 """
 
@@ -24,7 +24,7 @@ import tensorflow as tf
 from tensorflow import keras
 from tensorflow.keras import layers
 
-import metrics_lhcHI as ml
+from . import metrics as ml
 
 
 # ------------------------------------------------------------------ model
