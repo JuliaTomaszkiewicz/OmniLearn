@@ -2,7 +2,7 @@
 them against the truth sample (--plot, --ext_metrics, --classifier).
 
 Provenance: written by R. Sadek (baseline commit ff911ea, scripts/evaluate_lhcHI.py).
-Thesis-team changes since ff911ea: per-rank sample files merged by rank 0,
+Our changes since ff911ea: per-rank sample files merged by rank 0,
 validation moved to hi_omnilearn.validation, extended metrics and classifier test.
 
 Run:  python -m hi_omnilearn.evaluate --folder ... --sample --plot [flags]   (or: hi-evaluate ...)

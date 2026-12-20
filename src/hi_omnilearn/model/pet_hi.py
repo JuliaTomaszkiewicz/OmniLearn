@@ -1,8 +1,9 @@
 """PET_lhcHI: score-based diffusion model for heavy-ion events.
 
 Provenance: written by R. Sadek (baseline commit ff911ea, scripts/PET_lhcHI.py),
-adapted from upstream OmniLearn's PET_eicpythia.py. Thesis-team changes since
-ff911ea: normalisation constants and feature indices taken from the loader
+adapted from upstream OmniLearn's PET_eicpythia.py. 
+
+Our-team changes since ff911ea: normalisation constants and feature indices taken from the loader
 (`norm`), so that the psi_2 loss uses the right columns.
 """
 import numpy as np

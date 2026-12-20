@@ -4,7 +4,7 @@ Provenance: lhcHIDataLoader and revert_npart were first written by R. Sadek
 (baseline commit ff911ea, scripts/utils.py) and later rewritten by the thesis
 team: normalisation.json instead of hard-coded constants, consistency check,
 PID/charge handling, integer event features. `git diff ff911ea -- scripts/utils.py`
-on the main branch shows the thesis-team changes.
+on the main branch shows our changesto the code.
 
 The base class DataLoader is unmodified upstream OmniLearn code (_upstream/utils.py).
 """

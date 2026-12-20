@@ -1,7 +1,7 @@
 """Train PET_lhcHI (stage 1: O-O; stage 2: Pb-Pb fine-tuning with --resume_from).
 
 Provenance: written by R. Sadek (baseline commit ff911ea, scripts/train_lhcHI.py).
-Thesis-team changes since ff911ea: --resume (full training state via
+Our changes since ff911ea: --resume (full training state via
 tf.train.CheckpointManager), CSV history, normalisation passed to the model,
 lambda_psi set after loading weights.
 
