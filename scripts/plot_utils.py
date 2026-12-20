@@ -61,7 +61,9 @@ line_style = {
     
     'herwig':'-',
     
-    
+    'lhcHI_truth': '-', 
+    'lhcHI_gen': 'dotted',     
+
 }
 
 colors = {
@@ -117,6 +119,10 @@ colors = {
     'pythia_unfolded_fine_tune':'#7570b3',
     'pythia_reweighted_baseline':'red',
     'pythia_reweighted_fine_tune':'#7570b3',
+    
+    'lhcHI_truth': 'black',
+    'lhcHI_gen': '#d95f02',
+
 }
 
 name_translate = {
@@ -174,7 +180,11 @@ name_translate = {
     'pythia_unfolded_fine_tune':'Pythia Unfolded OmniLearn',
     'pythia_reweighted_baseline':'Pythia Reweighted',
     'pythia_reweighted_fine_tune':'Pythia Reweighted OmniLearn',
-    }
+    
+    'lhcHI_truth': 'Truth',
+    'lhcHI_gen': 'Generated',
+
+}
 
 
 

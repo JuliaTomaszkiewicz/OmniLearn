@@ -1,12 +1,13 @@
-
 import os
 import h5py as h5
 import numpy as np
+import tensorflow as tf
 import horovod.tensorflow.keras as hvd
 import argparse
 from PET_lhcHI import PET_lhcHI
 import utils
 import plot_utils
+import validate_lhcHI as validate
 import logging
 
 hvd.init()
@@ -61,9 +62,39 @@ def parse_arguments():
         "--sample", action="store_true", help="Sample from trained model"
     )
     parser.add_argument(
+        "--plot", action="store_true", help="Make truth-vs-generated plots (validate_lhcHI.plot_results)"
+    )
+    parser.add_argument(
+        "--ext_metrics", action="store_true",
+        help="Extended metrics: W1/KL/chi2 with truth A/B baseline and bootstrap, PID, FPD, KPD",
+    )
+    parser.add_argument(
+        "--classifier", action="store_true",
+        help="Classifier test (LLF/HLF, AUC, ROC, weights) incl. truth-vs-truth baseline",
+    )
+    parser.add_argument("--n_boot", type=int, default=20, help="Bootstrap replicas (extended metrics)")
+    parser.add_argument(
+        "--cent_var", default="mult",
+        help="Centrality variable: event feature (e.g. b) or derived observable (mult)",
+    )
+    parser.add_argument(
+        "--cent_low_is_central", action="store_true",
+        help="Small value of --cent_var = central (e.g. impact parameter b)",
+    )
+    parser.add_argument(
+        "--ext_paired", action="store_true",
+        help="Truth A = first N events (generation conditioned per event); default: random A/B split",
+    )
+    parser.add_argument("--fpd_backend", default="jetnet", choices=["jetnet", "local"])
+    parser.add_argument("--clf_seeds", type=int, nargs="+", default=[0])
+    parser.add_argument("--clf_epochs", type=int, default=50)
+    parser.add_argument(
         "--plot_folder", default="../plots", help="Folder to save the outputs"
     )
-    return parser.parse_args()
+    flags = parser.parse_args()
+    if not (flags.sample or flags.plot or flags.metrics or flags.ext_metrics or flags.classifier):
+        parser.error("nothing to do: give at least one of --sample, --plot, --ext_metrics, --classifier")
+    return flags
 
 
 def get_data_info(flags):
@@ -99,15 +130,16 @@ def load_data_and_model(flags):
     model_name = os.path.join(
         flags.folder, "checkpoints", utils.get_model_name(flags, flags.fine_tune)
     )
-    model.load_weights(model_name)
+    model.load_weights(model_name, skip_mismatch=True)
     return test, model
 
 
 def sample_data(test, model, flags, sample_name):
     """Sample data using the model and save to file."""
-    y, j = test.y[:], None
+    nevts = flags.nevts if flags.nevts > 0 else len(test.y)
+    y, j = test.y[:nevts], None
 
-    nsplit = 60
+    nsplit = min(60, len(y))
 
     p, j = model.generate(y, jets=j, nsplit=nsplit, use_tqdm=hvd.rank() == 0)
     p = test.revert_preprocess(p, p[:, :, 2] != 0)
@@ -115,13 +147,43 @@ def sample_data(test, model, flags, sample_name):
 
     print("Finished generating. preprocess. allgather. saving:")
 
-    p = p.astype(np.float16)
-    j = j.astype(np.float16)
+    p = p.astype(np.float32)
+    j = j.astype(np.float32)
 
     out_rank = sample_name.replace(".h5", f".rank{hvd.rank():04d}.h5")
     with h5.File(out_rank, "w") as h5f:
         h5f.create_dataset("data", data=p, compression="gzip", chunks=True)
         h5f.create_dataset("jet", data=j, compression="gzip", chunks=True)
+
+    hvd.allreduce(tf.constant(0.0), name="barrier")
+
+    if hvd.rank() == 0:
+        rank_files = [sample_name.replace(".h5", f".rank{r:04d}.h5") for r in range(hvd.size())]
+        with h5.File(sample_name, "w") as h5f:
+            h5f.create_dataset("data", data=np.concatenate([h5.File(f, "r")["data"][:] for f in rank_files]))
+            h5f.create_dataset("jet", data=np.concatenate([h5.File(f, "r")["jet"][:] for f in rank_files]))
+
+def get_generated_data(sample_name, nevts=-1):
+    with h5.File(sample_name, "r") as h5f:
+        jets_gen = h5f["jet"][:].astype(np.float32)
+        particles_gen = h5f["data"][:].astype(np.float32)
+    if nevts > 0:
+        jets_gen = jets_gen[:nevts]
+        particles_gen = particles_gen[:nevts]
+
+    mask_gen = particles_gen[:, :, 2] != 0
+    particles_gen = particles_gen * mask_gen[:, :, None]
+    return jets_gen, particles_gen
+
+
+def get_from_dataloader(test, nevts=-1):
+    jets, particles = test.jet, test.X
+    if nevts < 0:
+        nevts = jets.shape[0]
+    mask = particles[:nevts, :, 2] != 0
+    particles = particles[:nevts] * mask[:, :, None]
+    jets = jets[:nevts]
+    return jets, particles
 
 
 def main():
@@ -141,11 +203,37 @@ def main():
 
     print("The sample_name: ", sample_name)
 
-    if hvd.rank() == 0:
-        logging.info("Sampling the data.")
-    test, model = load_data_and_model(flags)
-    sample_data(test, model, flags, sample_name)
+    if flags.sample:
+        if hvd.rank() == 0:
+            logging.info("Sampling the data.")
+        test, model = load_data_and_model(flags)
+        sample_data(test, model, flags, sample_name)
 
+    extended = flags.ext_metrics or flags.classifier
+    if extended and hvd.size() > 1:
+        logger.warning("Extended validation with %d ranks: the truth loader holds only this "
+                       "rank's shard. Run validation with a single rank.", hvd.size())
+
+    if (flags.plot or extended) and hvd.rank() == 0:
+        logging.info("Loading saved samples.")
+        test = get_data_info(flags)
+        # extended validation uses the whole val file (split into truth A and B inside),
+        # plots use the first nevts events as before
+        jets_all, particles_all = get_from_dataloader(test, -1 if extended else flags.nevts)
+        n = flags.nevts if flags.nevts > 0 else len(jets_all)
+        jets, particles = jets_all[:n], particles_all[:n]
+        jets_gen, particles_gen = get_generated_data(sample_name, flags.nevts)
+        print(particles_gen.shape, particles.shape)
+        if flags.plot:
+            validate.plot_results(
+                jets, jets_gen, particles, particles_gen, flags, test.part_names, test.jet_names
+            )
+        if extended:
+            validate.run_extended_validation(
+                flags, os.path.basename(sample_name).replace(".h5", ""),
+                jets_all, jets_gen, particles_all, particles_gen,
+                test.part_names, test.jet_names,
+            )
 
 if __name__ == "__main__":
     main()
