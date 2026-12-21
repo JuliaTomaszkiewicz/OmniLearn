@@ -17,6 +17,9 @@
 #   ../data/PbPb_data/checkpoints/PET_lhcHI_8_local_layer_scale_token_baseline_generator.weights.h5
 # Generated events are written to ../data/PbPb_data/lhcHI/PET_lhcHI_8_local_layer_scale_token_baseline_generator.h5
 # (paths relative to the repo root)
+# Step 2 logs the plots (as PNG) to the wandb run of the fine-tuning (--wandb); the run id
+# is read from ../data/PbPb_data/checkpoints/*_wandb_id.txt, written by submit_finetune_pbpb.sh.
+# Add --ext_metrics (and --classifier) to step 2 to also log FPD/KPD, W1 and classifier AUC.
 
 # Slurm runs a copy of this script, so locate the repo from the submit dir (slurm_scripts/..).
 REPO_DIR="$(cd "${SLURM_SUBMIT_DIR:-$PWD}/.." && pwd)"
@@ -39,4 +42,5 @@ srun -n 1 python -u -m hi_omnilearn.evaluate \
     --local --layer_scale \
     --folder "$PBPB_DIR" \
     --plot_folder "$PBPB_DIR/plots" \
-    --plot --nevts 20000
+    --plot --nevts 20000 \
+    --wandb

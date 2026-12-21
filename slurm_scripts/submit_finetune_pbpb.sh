@@ -18,6 +18,11 @@
 # If it hits the time limit, just sbatch this same script again: --resume picks up
 # the saved state (weights, optimizers, epoch) from ../data/PbPb_data/checkpoints/*_state.
 # Keep --epoch, the architecture flags and the number of GPUs (8) unchanged between jobs.
+#
+# wandb (--wandb): losses (incl. loss_psi and diff = loss without the psi term) and learning
+# rates per epoch, project $WANDB_PROJECT (default hi-omnilearn). A resubmitted job continues
+# the same wandb run; submit_eval_pbpb.sh adds the plots to it. Needs once:
+#   module load tensorflow && pip install --user wandb && wandb login
 
 # Slurm runs a copy of this script, so locate the repo from the submit dir (slurm_scripts/..).
 REPO_DIR="$(cd "${SLURM_SUBMIT_DIR:-$PWD}/.." && pwd)"
@@ -42,6 +47,7 @@ srun -n 8 --gpu-bind=none python -u -m hi_omnilearn.train \
     --resume_from "$OO_WEIGHTS" \
     --resume \
     --lambda_psi 0.1 \
-    --batch 32 \
+    --batch 1 \
     --epoch 25 \
-    --lr 3e-5
+    --lr 3e-5 \
+    --wandb

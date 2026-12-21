@@ -11,6 +11,16 @@ from ..style import plot_utils
 
 TRUTH, GEN = "lhcHI_truth", "lhcHI_gen"
 
+# Formats saved next to each PDF; evaluate.py adds "png" for wandb, which cannot show PDFs.
+EXTRA_FORMATS = []
+
+
+def _savefig(fig, stem):
+    """Save fig as stem.pdf, plus stem.<ext> for every ext in EXTRA_FORMATS."""
+    fig.savefig(f"{stem}.pdf", bbox_inches="tight")
+    for ext in EXTRA_FORMATS:
+        fig.savefig(f"{stem}.{ext}", bbox_inches="tight", dpi=72)
+
 VAR_INFO = {
     # particle features
     "phi_rel": (r"$\phi - \langle \phi \rangle$", False, False),
@@ -78,7 +88,7 @@ def plot(jet1, jet2, var_names, title, plot_folder, label=""):
         )
         if label:
             fig.axes[0].set_title(label, fontsize=35)
-        fig.savefig(f"{plot_folder}/lhcHI_{title}_{name}.pdf", bbox_inches="tight")
+        _savefig(fig, f"{plot_folder}/lhcHI_{title}_{name}")
         plt.close(fig)
 
 
@@ -95,7 +105,7 @@ def plot_species_fractions(frac, frac_gen, species, plot_folder):
     ax.set_yscale("log")
     ax.set_ylabel("Fraction of particles")
     ax.legend()
-    fig.savefig(f"{plot_folder}/lhcHI_species_fractions.pdf", bbox_inches="tight")
+    _savefig(fig, f"{plot_folder}/lhcHI_species_fractions")
     plt.close(fig)
 
 
@@ -152,7 +162,9 @@ def run_extended_validation(flags, name, jets, jets_gen, particles, particles_ge
     """Extended validation (metrics_lhcHI.py, classifier_lhcHI.py).
     jets/particles: truth, ideally the whole val file (split into A and B inside),
     jets_gen/particles_gen: generated. Same representation as in plot_results;
-    padding masked by eta_rel != 0 as in compute_metrics."""
+    padding masked by eta_rel != 0 as in compute_metrics.
+    Returns {"metrics": ..., "classifier": ..., "files": [...]}: the result dicts
+    (None if not run) and the JSON files written."""
     from . import metrics as ml
     i_eta = part_names.index("eta_rel")
     pid_names = [n for n in part_names if n.startswith("is_")]
@@ -165,10 +177,15 @@ def run_extended_validation(flags, name, jets, jets_gen, particles, particles_ge
                            central_is_high=not flags.cent_low_is_central,
                            paired=flags.ext_paired)
     ml.save_context_npz(ctx, base + "_valctx.npz")
+    out = {"metrics": None, "classifier": None, "files": []}
     if flags.ext_metrics:
-        ml.run_metrics(ctx, base + "_ext_metrics.json", flags.plot_folder, name,
-                       n_boot=flags.n_boot, fpd_backend=flags.fpd_backend)
+        out["metrics"] = ml.run_metrics(ctx, base + "_ext_metrics.json", flags.plot_folder, name,
+                                        n_boot=flags.n_boot, fpd_backend=flags.fpd_backend)
+        out["files"].append(base + "_ext_metrics.json")
     if flags.classifier:
         from . import classifier as cl
-        cl.run_classifier_test(ctx, flags.plot_folder, name, base + "_classifier.json",
-                               seeds=flags.clf_seeds, epochs=flags.clf_epochs)
+        out["classifier"] = cl.run_classifier_test(ctx, flags.plot_folder, name,
+                                                   base + "_classifier.json",
+                                                   seeds=flags.clf_seeds, epochs=flags.clf_epochs)
+        out["files"].append(base + "_classifier.json")
+    return out

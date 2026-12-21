@@ -1,0 +1,38 @@
+# wandb sweep: Pb-Pb fine-tuning from the O-O model.
+# Easiest:  cd slurm_scripts && bash launch_sweep.sh pbpb <n trials>   (creates the sweep and submits the jobs)
+# Create:  wandb sweep --project hi-omnilearn slurm_scripts/sweeps/pbpb_finetune.yaml   (from the repo root)
+# Run:     cd slurm_scripts && sbatch submit_sweep_agent.sh <sweep id>   (one job per trial)
+#
+# Fixed settings (data, O-O weights, lambda_psi 0.1, batch 32, 25 epochs, 8 GPUs) are in
+# slurm_scripts/sweep_trial.sh. lr is per GPU before the sqrt(8) scaling, as on the
+# command line; lr_factor divides the learning rate of the transformer body.
+
+program: slurm_scripts/sweep_trial.sh
+command:
+  - bash
+  - ${program}
+  - pbpb
+  - ${args}
+
+name: pbpb-finetune-lr
+method: bayes
+metric:
+  name: best_val_diff      # lowest validation loss without the psi term, over all epochs
+  goal: minimize
+
+parameters:
+  lr:
+    distribution: log_uniform_values
+    min: 5.0e-6
+    max: 2.0e-4
+  lr_factor:
+    distribution: log_uniform_values
+    min: 1.0
+    max: 20.0
+
+# Stop clearly bad trials early (checked after 5, 10, 20 logged epochs).
+# Stopped trials are not validated, so they get no fpd/kpd/AUC.
+early_terminate:
+  type: hyperband
+  min_iter: 5
+  eta: 2

@@ -22,6 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 preprocess = ["uproot", "pandas"]
 metrics = ["jetnet"]
+wandb = ["wandb"]
 
 [project.scripts]
 hi-preprocess = "hi_omnilearn.data.preprocess:main"
