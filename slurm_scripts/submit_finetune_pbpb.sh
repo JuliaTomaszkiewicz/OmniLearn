@@ -47,7 +47,7 @@ srun -n 8 --gpu-bind=none python -u -m hi_omnilearn.train \
     --resume_from "$OO_WEIGHTS" \
     --resume \
     --lambda_psi 0.1 \
-    --batch 1 \
+    --batch 32 \
     --epoch 25 \
     --lr 3e-5 \
     --wandb
