@@ -63,6 +63,13 @@ SPECIES = {
 }
 SPECIES_NAMES = list(SPECIES) + ["other"]
 
+# Names for the exact-PDG-code census in summary() (carried over from the old eda.py).
+PDG_NAMES = {
+    211: "pi+", -211: "pi-", 111: "pi0", 321: "K+", -321: "K-",
+    2212: "proton", -2212: "antiproton", 2112: "neutron", -2112: "antineutron",
+    11: "e-", -11: "e+", 13: "mu-", -13: "mu+", 22: "gamma",
+}
+
 # Column 2 (eta_rel) is used by the loader to build the mask (X[:, :, 2] != 0).
 # A real particle with eta_rel exactly 0 (always the case for single-particle events)
 # would be treated as padding, so exact zeros are nudged by this amount.
@@ -79,10 +86,11 @@ def wrap_angle(x, period):
 # ----------------------------------------------------------------------------
 def read_trees(filepaths, apply_cuts, pt_min, eta_max, charged_only):
     """Read all DF_* directories into one event table and one particle table
-    with a global event index ('evt')."""
+    with a global event index ('evt'). Also returns the raw per-event
+    multiplicity (fNParticles as generated, before any cuts) for the summary."""
     import uproot
 
-    ev_list, pt_list = [], []
+    ev_list, pt_list, mult_raw = [], [], []
     offset = 0
     n_raw = 0
     for filepath in filepaths:
@@ -98,6 +106,7 @@ def read_trees(filepaths, apply_cuts, pt_min, eta_max, charged_only):
                 pt = df_dir[PART_TREE_NAME].arrays(PART_COLS, library="pd")
                 n_ev = len(ev)
                 n_raw += len(pt)
+                mult_raw.append(ev["fNParticles"].copy())
 
                 if apply_cuts:
                     keep = (pt["fPt"] >= pt_min) & (pt["fEta"].abs() <= eta_max)
@@ -112,6 +121,9 @@ def read_trees(filepaths, apply_cuts, pt_min, eta_max, charged_only):
                 pt["evt"] = local[ok] + offset
                 ev = ev.copy()
                 ev["evt"] = np.arange(n_ev) + offset
+                # per-event count of surviving particles (all events, incl. those
+                # later dropped by --min_particles), for the before/after summary
+                ev["fNParticles_after"] = np.bincount(local[ok], minlength=n_ev).astype(np.int32)
                 offset += n_ev
 
                 ev_list.append(ev)
@@ -120,7 +132,7 @@ def read_trees(filepaths, apply_cuts, pt_min, eta_max, charged_only):
     ev_df = pd.concat(ev_list, ignore_index=True)
     pt_df = pd.concat(pt_list, ignore_index=True)
     print(f"Read {len(ev_df)} events; particles before cuts: {n_raw}, after cuts: {len(pt_df)}")
-    return ev_df, pt_df
+    return ev_df, pt_df, pd.concat(mult_raw, ignore_index=True)
 
 
 # ----------------------------------------------------------------------------
@@ -252,10 +264,80 @@ def write_split(path, ev_out, pt_rows, rows, n_max, feat_cols, chunk=500):
     print(f"Wrote {path}: {n} events, particle array {(n, n_max, len(feat_cols))}")
 
 
-def summary(ev_out, pt_rows, use_pid):
+def summary(ev_df, ev_out, pt_rows, use_pid, mult_raw):
+    """Print a dataset summary of what was read and what goes into the .h5 files.
+    Centrality classes mirror validation.metrics (cent_var='mult',
+    cent_edges=(0, 10, 30, 50, 100), class 0 = most central)."""
     print("\n" + "=" * 70)
     print(f"Events kept: {len(ev_out)}, particles stored: {len(pt_rows)}")
-    print("Multiplicity:", ev_out["n_particles"].describe()[["mean", "std", "min", "max"]].round(1).to_dict())
+
+    # --- counts: read vs after cuts vs stored in the .h5
+    n_ev_after = int((ev_df["fNParticles_after"] > 0).sum())
+    p_before = int(mult_raw.sum())
+    p_after = int(ev_df["fNParticles_after"].sum())
+    p_stored = len(pt_rows)
+    if p_before:
+        print(f"Events: read {len(ev_df)}, with particles after cuts {n_ev_after}, "
+              f"kept (>= --min_particles) {len(ev_out)}")
+        print(f"Particles: before cuts {p_before}, after cuts {p_after} "
+              f"({100.0 * p_after / p_before:.2f}%), stored {p_stored} "
+              f"({100.0 * p_stored / p_before:.2f}% of before)")
+
+    # --- per-event multiplicity before vs after cuts (all read events)
+    stats_cols = ["mean", "std", "min", "25%", "50%", "75%", "max"]
+    mult_table = pd.DataFrame({
+        "before cuts": mult_raw.describe(),
+        "after cuts": ev_df["fNParticles_after"].describe(),
+    }).T[stats_cols].round(2)
+    print("\n--- Multiplicity per event: before vs after cuts ---")
+    print(mult_table.to_string())
+
+    # --- stored particles by exact PDG code
+    total = len(pt_rows)
+    pdg_counts = pt_rows["fPdgCode"].value_counts().head(15)
+    census = pd.DataFrame({
+        "PDG code": pdg_counts.index.astype(int),
+        "name": [PDG_NAMES.get(int(c), "other/nucleus") for c in pdg_counts.index],
+        "count": pdg_counts.to_numpy(),
+        "share [%]": (100.0 * pdg_counts.to_numpy() / total).round(2) if total else 0.0,
+    })
+    print("\n--- Stored particles by PDG code (top 15) ---")
+    print(census.to_string(index=False))
+
+    # --- stored particles in pT bins
+    pt_edges = [0.0, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0, np.inf]
+    labels = [f"[{pt_edges[i]:g},{pt_edges[i + 1]:g})" for i in range(len(pt_edges) - 1)]
+    counts = pd.cut(pt_rows["pT"], pt_edges, right=False, labels=labels).value_counts().reindex(labels)
+    pt_table = pd.DataFrame({"count": counts.to_numpy(),
+                             "share [%]": (100.0 * counts.to_numpy() / total).round(2) if total else 0.0},
+                            index=counts.index)
+    print("\n--- Stored particles in pT bins [GeV] ---")
+    print(pt_table.to_string())
+
+    # --- centrality classes: quantiles of the stored multiplicity, as in
+    #     validation.metrics.centrality_labels (class 0 = most central)
+    mult = ev_out["n_particles"].to_numpy()
+    if len(mult):
+        edges_pct = (0, 10, 30, 50, 100)
+        ref_sorted = np.sort(mult)
+        cdf = np.searchsorted(ref_sorted, mult, side="right") / len(ref_sorted)
+        pct = 100.0 * (1.0 - cdf)      # high multiplicity = central = low percentile
+        cls = np.searchsorted(np.asarray(edges_pct[1:-1], dtype=float), pct, side="right")
+        ev_cls = pd.DataFrame({"mult": mult, "b": ev_out["b"].to_numpy(),
+                               "n_part": ev_out["n_part"].to_numpy(), "cls": cls})
+        g = ev_cls.groupby("cls")
+        cent_table = pd.DataFrame({
+            "events": g.size(),
+            "mean b": g["b"].mean().round(2),
+            "mean n_part": g["n_part"].mean().round(1),
+            "particles stored": g["mult"].sum(),
+        }).reindex(range(len(edges_pct) - 1), fill_value=0)
+        cent_table.index = [f"{edges_pct[i]:d}-{edges_pct[i + 1]:d}%" for i in range(len(edges_pct) - 1)]
+        print("\n--- Centrality classes (multiplicity quantiles, 0-10% = most central) ---")
+        print(cent_table.to_string())
+
+    print("\nMultiplicity (stored):",
+          ev_out["n_particles"].describe()[["mean", "std", "min", "max"]].round(1).to_dict())
     if use_pid:
         shares = {n: round(100 * float(pt_rows[f"is_{n}"].mean()), 2) for n in SPECIES_NAMES}
         print("Species shares [%]:", shares)
@@ -281,10 +363,11 @@ def main():
     if not files:
         raise SystemExit(f"No files found for {args.files}")
 
-    ev_df, pt_df = read_trees(files, not args.no_cuts, args.pt_min, args.eta_max, not args.all_charges)
+    ev_df, pt_df, mult_raw = read_trees(files, not args.no_cuts, args.pt_min, args.eta_max,
+                                        not args.all_charges)
     ev_out, pt_rows, feat_cols = compute_features(ev_df, pt_df, args.max_part, args.min_particles,
                                                   args.pid)
-    summary(ev_out, pt_rows, args.pid)
+    summary(ev_df, ev_out, pt_rows, args.pid, mult_raw)
 
     n_max = int(ev_out["n_particles"].max())
     rng = np.random.default_rng(args.seed)
