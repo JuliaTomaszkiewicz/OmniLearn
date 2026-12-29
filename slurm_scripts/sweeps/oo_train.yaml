@@ -1,0 +1,35 @@
+# wandb sweep: O-O training from scratch.
+# Easiest:  cd slurm_scripts && bash launch_sweep.sh oo <n trials>   (creates the sweep and submits the jobs)
+# Create:  wandb sweep --project hi-omnilearn slurm_scripts/sweeps/oo_train.yaml   (from the repo root)
+# Run:     cd slurm_scripts && sbatch submit_sweep_agent.sh <sweep id>   (one job per trial)
+#
+# Fixed settings (data, batch 512, 520 epochs, 8 GPUs) are in slurm_scripts/sweep_trial.sh.
+# A full O-O trial does not fit into one 20 h job: a trial that hits the time limit is
+# not continued by the sweep. Either lower --epoch in sweep_trial.sh for the sweep
+# (the cosine schedule then gets shorter too, so the best lr can shift), or rely on
+# early termination and retrain the best setting in full afterwards.
+# lr is per GPU before the sqrt(8) scaling; lr_factor has no effect without pretrained weights.
+
+program: slurm_scripts/sweep_trial.sh
+command:
+  - bash
+  - ${program}
+  - oo
+  - ${args}
+
+name: oo-train-lr
+method: bayes
+metric:
+  name: best_val_diff
+  goal: minimize
+
+parameters:
+  lr:
+    distribution: log_uniform_values
+    min: 1.0e-5
+    max: 3.0e-4
+
+early_terminate:
+  type: hyperband
+  min_iter: 20
+  eta: 2

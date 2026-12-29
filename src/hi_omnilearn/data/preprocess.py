@@ -1,6 +1,6 @@
 """
 Preprocess ALICE O2 heavy-ion generator trees (O2omnigenevent / O2omnigenpart)
-into the HDF5 format read by utils.lhcHIDataLoader (OmniLearn heavy-ion fork).
+into the HDF5 format read by hi_omnilearn.data.loader.lhcHIDataLoader.
 
 Output: <out_dir>/lhcHI/{train,test,val}_lhcHI.h5, each with
   particle : float32 (N_events, N_max, F), zero-padded, particles sorted by pT (descending)
@@ -10,12 +10,12 @@ Output: <out_dir>/lhcHI/{train,test,val}_lhcHI.h5, each with
              [mean_pT, sum_pT, Qx, Qy, mean_eta, ep_angle, b, n_coll, n_part, mean_phi, n_particles]
   pdg      : int32 (N_events, N_max) raw PDG codes (0 = padding). Not read by the loader;
              kept for evaluation (e.g. per-species plots).
-plus <out_dir>/lhcHI/normalisation.json with the constants to copy into utils.py.
+plus <out_dir>/lhcHI/normalisation.json, read automatically by the loader.
 
 File roles in the existing scripts:
-  train_lhcHI.h5 -> training (train_lhcHI.py)
-  test_lhcHI.h5  -> validation during training (train_lhcHI.py)
-  val_lhcHI.h5   -> generation / evaluation (evaluate_lhcHI.py)
+  train_lhcHI.h5 -> training (hi_omnilearn.train)
+  test_lhcHI.h5  -> validation during training (hi_omnilearn.train)
+  val_lhcHI.h5   -> generation / evaluation (hi_omnilearn.evaluate)
 
 Feature definitions (matching the existing heavy-ion setup):
   phi_rel = phi - <phi>, wrapped to [-pi, pi)
@@ -28,7 +28,7 @@ Feature definitions (matching the existing heavy-ion setup):
 All event features are computed from the particles that are actually stored.
 
 Usage:
-  python preprocess_lhcHI.py --files "data/run_oo_batch_*/AnalysisResults_trees.root" \
+  python -m hi_omnilearn.data.preprocess --files "data/run_oo_batch_*/AnalysisResults_trees.root" \
       --out_dir /path/to/OO_data [--pid] [--max_part 5000] [--no_cuts]
 """
 
@@ -305,16 +305,11 @@ def main():
     with open(os.path.join(out, "normalisation.json"), "w") as f:
         json.dump(norm, f, indent=2)
 
-    print("Copy into utils.lhcHIDataLoader:")
-    print(f"  self.part_names = {feat_cols}")
-    print(f"  self.mean_part = {np.round(norm['mean_part'], 5).tolist()}")
-    print(f"  self.std_part  = {np.round(norm['std_part'], 5).tolist()}")
-    print(f"  self.mean_jet  = {np.round(norm['mean_jet'], 5).tolist()}")
-    print(f"  self.std_jet   = {np.round(norm['std_jet'], 5).tolist()}")
-    print("and into utils.revert_npart stats:")
-    print(f'  "{n_max}": ({norm["revert_npart"]["mean"]:.5f}, {norm["revert_npart"]["std"]:.5f}),')
-    print("PET_lhcHI._part_mean/_part_std (pT and phi, used by the L_psi loss) and "
-          "_jet_mean/_jet_std must be updated as well.")
+    print(f"Normalisation written to {os.path.join(out, 'normalisation.json')}")
+    print(f"  particle features: {feat_cols}")
+    print(f"  multiplicity (padded to {n_max}): mean {norm['revert_npart']['mean']:.5f}, "
+          f"std {norm['revert_npart']['std']:.5f}")
+    print("The loader reads this file automatically and passes it to the model; nothing to copy.")
 
 
 if __name__ == "__main__":

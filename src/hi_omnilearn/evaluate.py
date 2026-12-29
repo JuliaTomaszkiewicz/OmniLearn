@@ -1,14 +1,28 @@
+"""Generate heavy-ion events with a trained PET_lhcHI (--sample) and validate
+them against the truth sample (--plot, --ext_metrics, --classifier).
+
+Provenance: written by R. Sadek (baseline commit ff911ea, scripts/evaluate_lhcHI.py).
+Our changes since ff911ea: per-rank sample files merged by rank 0,
+validation moved to hi_omnilearn.validation, extended metrics and classifier test,
+--run_name output folders, wandb logging of metrics and plots (--wandb).
+
+Run:  python -m hi_omnilearn.evaluate --folder ... --sample --plot [flags]   (or: hi-evaluate ...)
+"""
 import os
 import h5py as h5
 import numpy as np
 import tensorflow as tf
 import horovod.tensorflow.keras as hvd
 import argparse
-from PET_lhcHI import PET_lhcHI
-import utils
-import plot_utils
-import validate_lhcHI as validate
 import logging
+
+from ._upstream.utils import setup_gpus, get_model_name
+from .data.loader import lhcHIDataLoader
+from .model.pet_hi import PET_lhcHI
+from .paths import add_run_name_argument, output_dir
+from . import tracking
+from .style import plot_utils
+from .validation import plots as validate
 
 hvd.init()
 
@@ -91,14 +105,16 @@ def parse_arguments():
     parser.add_argument(
         "--plot_folder", default="../plots", help="Folder to save the outputs"
     )
+    add_run_name_argument(parser)
+    tracking.add_wandb_arguments(parser)
     flags = parser.parse_args()
-    if not (flags.sample or flags.plot or flags.metrics or flags.ext_metrics or flags.classifier):
+    if not (flags.sample or flags.plot or flags.ext_metrics or flags.classifier):
         parser.error("nothing to do: give at least one of --sample, --plot, --ext_metrics, --classifier")
     return flags
 
 
 def get_data_info(flags):
-    test = utils.lhcHIDataLoader(
+    test = lhcHIDataLoader(
         os.path.join(flags.folder, "lhcHI", "val_lhcHI.h5"),
         rank=hvd.rank(),
         size=hvd.size(),
@@ -128,7 +144,7 @@ def load_data_and_model(flags):
     # print(model.summary())
 
     model_name = os.path.join(
-        flags.folder, "checkpoints", utils.get_model_name(flags, flags.fine_tune)
+        output_dir(flags), "checkpoints", get_model_name(flags, flags.fine_tune)
     )
     model.load_weights(model_name, skip_mismatch=True)
     return test, model
@@ -188,17 +204,18 @@ def get_from_dataloader(test, nevts=-1):
 
 def main():
     plot_utils.SetStyle()
-    utils.setup_gpus()
+    setup_gpus()
     if hvd.rank() == 0:
         logging.info("Horovod and GPUs initialized successfully.")
     flags = parse_arguments()
 
     os.makedirs(flags.plot_folder, exist_ok=True)
 
+    sample_dir = os.path.join(output_dir(flags), "lhcHI")
+    os.makedirs(sample_dir, exist_ok=True)
     sample_name = os.path.join(
-        flags.folder,
-        "lhcHI",
-        utils.get_model_name(flags, flags.fine_tune).replace(".weights.h5", ".h5"),
+        sample_dir,
+        get_model_name(flags, flags.fine_tune).replace(".weights.h5", ".h5"),
     )
 
     print("The sample_name: ", sample_name)
@@ -224,16 +241,34 @@ def main():
         jets, particles = jets_all[:n], particles_all[:n]
         jets_gen, particles_gen = get_generated_data(sample_name, flags.nevts)
         print(particles_gen.shape, particles.shape)
+        if flags.wandb:
+            validate.EXTRA_FORMATS.append("png")
         if flags.plot:
             validate.plot_results(
                 jets, jets_gen, particles, particles_gen, flags, test.part_names, test.jet_names
             )
+        results = {}
         if extended:
-            validate.run_extended_validation(
+            results = validate.run_extended_validation(
                 flags, os.path.basename(sample_name).replace(".h5", ""),
                 jets_all, jets_gen, particles_all, particles_gen,
                 test.part_names, test.jet_names,
             )
+        if flags.wandb:
+            # reopen the training run (id saved next to the checkpoint) and add the results
+            checkpoint_name = get_model_name(flags, flags.fine_tune)
+            run = tracking.start_run(
+                flags,
+                tracking.run_id_file(output_dir(flags), checkpoint_name),
+                reuse_id=True,
+                job_type="evaluate",
+            )
+            summary = tracking.log_validation(
+                run, flags, results.get("metrics"), results.get("classifier"),
+                json_files=results.get("files", ()),
+            )
+            logging.info("Logged %d validation metrics to wandb run %s", len(summary), run.id)
+            run.finish()
 
 if __name__ == "__main__":
     main()
