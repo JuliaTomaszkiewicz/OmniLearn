@@ -8,8 +8,8 @@
 #SBATCH --gpus-per-node=4
 #SBATCH --cpus-per-task=32
 #SBATCH --time=20:00:00
-#SBATCH --output=slurm_pbpb_finetune_%j.out
-#SBATCH --error=slurm_pbpb_finetune_%j.err
+#SBATCH --output=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_pbpb_finetune_%j.out
+#SBATCH --error=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_pbpb_finetune_%j.err
 
 # Stage 2: fine-tune the O-O model on Pb-Pb.
 # Submit from the slurm_scripts folder:  cd slurm_scripts && sbatch submit_finetune_pbpb.sh

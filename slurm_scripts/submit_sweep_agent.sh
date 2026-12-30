@@ -8,8 +8,8 @@
 #SBATCH --gpus-per-node=4
 #SBATCH --cpus-per-task=32
 #SBATCH --time=20:00:00
-#SBATCH --output=slurm_sweep_%j.out
-#SBATCH --error=slurm_sweep_%j.err
+#SBATCH --output=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_sweep_%j.out
+#SBATCH --error=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_sweep_%j.err
 
 # Runs ONE trial of a wandb sweep (training + generation + validation).
 #

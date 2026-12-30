@@ -8,8 +8,8 @@
 #SBATCH --gpus-per-node=4
 #SBATCH --cpus-per-task=32
 #SBATCH --time=20:00:00
-#SBATCH --output=slurm_oo_full_%j.out
-#SBATCH --error=slurm_oo_full_%j.err
+#SBATCH --output=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_oo_full_%j.out
+#SBATCH --error=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_oo_full_%j.err
 
 # Stage 1: train on O-O.
 # Submit from the slurm_scripts folder:  cd slurm_scripts && sbatch submit_full_oo.sh

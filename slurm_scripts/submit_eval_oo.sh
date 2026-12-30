@@ -8,8 +8,8 @@
 #SBATCH --gpus-per-task=1
 #SBATCH --cpus-per-task=32
 #SBATCH --time=02:00:00
-#SBATCH --output=slurm_oo_eval_%j.out
-#SBATCH --error=slurm_oo_eval_%j.err
+#SBATCH --output=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_oo_eval_%j.out
+#SBATCH --error=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_oo_eval_%j.err
 
 # Generation + plots for the O-O model.
 # Submit from the slurm_scripts folder:  cd slurm_scripts && sbatch submit_eval_oo.sh
@@ -35,4 +35,4 @@ srun -n 1 python -u -m hi_omnilearn.evaluate \
     --local --layer_scale \
     --folder "$OO_DIR" \
     --plot_folder "$OO_DIR/plots" \
-    --plot --nevts 20000
+    --plots all --nevts 20000

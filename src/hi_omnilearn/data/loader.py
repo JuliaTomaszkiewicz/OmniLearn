@@ -141,21 +141,24 @@ class lhcHIDataLoader(DataLoader):
         if problems:
             raise ValueError(f"Normalisation from {source} does not match {self.path}: " + "; ".join(problems))
 
-    def revert_preprocess(self, x, mask):
-        """Undo the normalisation; for PID data, turn the generated one-hot columns
-        back into a valid one-hot vector (argmax) and round the charge."""
+    def revert_preprocess(self, x, mask, discretize=True):
+        """Undo the normalisation. When discretize=True (default), turn the
+        generated one-hot PID columns back into a valid one-hot vector (argmax)
+        and round the charge to +-1. Set discretize=False to inspect raw diffusion
+        outputs before argmax/rounding."""
         num_feat = x.shape[-1]
         new_part = mask[:, :, None] * (
             x[:, :, :num_feat] * self.std_part[:num_feat] + self.mean_part[:num_feat]
         )
-        if self.pid_idx and max(self.pid_idx) < num_feat:
-            pid_cols = new_part[:, :, self.pid_idx]
-            onehot = np.zeros_like(pid_cols)
-            np.put_along_axis(onehot, np.argmax(pid_cols, axis=-1)[..., None], 1.0, axis=-1)
-            new_part[:, :, self.pid_idx] = onehot * mask[:, :, None]
-        if self.charge_idx is not None and self.charge_idx < num_feat:
-            q = new_part[:, :, self.charge_idx]
-            new_part[:, :, self.charge_idx] = np.where(q >= 0, 1.0, -1.0) * mask
+        if discretize:
+            if self.pid_idx and max(self.pid_idx) < num_feat:
+                pid_cols = new_part[:, :, self.pid_idx]
+                onehot = np.zeros_like(pid_cols)
+                np.put_along_axis(onehot, np.argmax(pid_cols, axis=-1)[..., None], 1.0, axis=-1)
+                new_part[:, :, self.pid_idx] = onehot * mask[:, :, None]
+            if self.charge_idx is not None and self.charge_idx < num_feat:
+                q = new_part[:, :, self.charge_idx]
+                new_part[:, :, self.charge_idx] = np.where(q >= 0, 1.0, -1.0) * mask
         return new_part
 
     def revert_preprocess_jet(self, jet):

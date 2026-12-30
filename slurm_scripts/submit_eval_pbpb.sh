@@ -8,8 +8,8 @@
 #SBATCH --gpus-per-node=4
 #SBATCH --cpus-per-task=32
 #SBATCH --time=05:00:00
-#SBATCH --output=slurm_pbpb_eval_%j.out
-#SBATCH --error=slurm_pbpb_eval_%j.err
+#SBATCH --output=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_pbpb_eval_%j.out
+#SBATCH --error=/global/cfs/cdirs/alice/jtomaszk/OmniLearn/logs/slurm_pbpb_eval_%j.err
 
 # Generation + plots for the fine-tuned Pb-Pb model.
 # Submit from the slurm_scripts folder:  cd slurm_scripts && sbatch submit_eval_pbpb.sh
@@ -50,5 +50,5 @@ srun -n 1 -N 1 python -u -m hi_omnilearn.evaluate \
     --local --layer_scale \
     --folder "$PBPB_DIR" \
     --plot_folder "$PBPB_DIR/plots" \
-    --plot --ext_metrics --nevts $NEVTS \
+    --ext_metrics --plots all --nevts $NEVTS \
     --wandb
